@@ -1,0 +1,32 @@
+{
+  "name": "紫微斗数排盘 · 十八飞星",
+  "short_name": "紫微排盘",
+  "description": "十八飞星紫微斗数排盘工具：命身宫、大限、流年、四化飞星与自化流出。",
+  "start_url": "/ziwei/index.html",
+  "scope": "/ziwei/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2efe8",
+  "theme_color": "#5b3fd4",
+  "lang": "zh",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
