@@ -1,7 +1,7 @@
 /* 紫微斗数排盘 PWA · Service Worker
    缓存策略：安装时预缓存全部静态资源；运行时 cache-first（离线可用），
    有网络时后台更新缓存。改动文件后把 CACHE_VERSION 加一即可让用户端更新。*/
-const CACHE_VERSION = "ziwei-v1";
+const CACHE_VERSION = "ziwei-v4";
 const ASSETS = [
   "./",
   "./index.html",

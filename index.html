@@ -142,6 +142,7 @@
   .st-card{background:var(--paper); border:1px solid var(--line); border-radius:10px; padding:14px 16px;}
   .st-title{font-size:13px; font-weight:600; margin-bottom:10px; color:var(--decade);}
   .st-title.annual{color:var(--annual);}
+  .st-title.natal{color:var(--lu);}
   .st-title .sub{color:#888; font-weight:400; margin-left:6px; font-size:12px;}
   .st-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px;}
   .st-cell{border:1px solid var(--line-soft); border-radius:8px; padding:8px 10px;}
@@ -237,6 +238,8 @@
     <div class="detail" id="detail">
       <div class="hint">点击命盘中的任一宫位：显示该宫在本命/大限/流年下的宫位名，并画出该宫宫干飞出的四化（禄绿·权蓝·科黄·忌红），自化以箭头飞出盘外，忌冲以红点标于对宫。</div>
     </div>
+
+    <div class="sihua-table" id="natalSihua"></div>
 
     <div class="sihua-table" id="decadeSihua"></div>
 
@@ -672,16 +675,7 @@ function stemCenter(branch){
   return { x: r.left - gridRect.left + r.width/2, y: r.top - gridRect.top + r.height/2 };
 }
 
-function drawOverlay(){
-  const svg = document.getElementById("overlay");
-  if(!svg) return;
-  const gridRect = gridEl.getBoundingClientRect();
-  svg.setAttribute("width", gridRect.width);
-  svg.setAttribute("height", gridRect.height);
-  svg.setAttribute("viewBox", `0 0 ${gridRect.width} ${gridRect.height}`);
-  svg.innerHTML = "";
-  if(state.selectedBranch === null) return;
-
+function makeArrowDefs(svg){
   const defs = document.createElementNS("http://www.w3.org/2000/svg","defs");
   ["lu","quan","ke","ji"].forEach(name=>{
     const marker = document.createElementNS("http://www.w3.org/2000/svg","marker");
@@ -696,64 +690,115 @@ function drawOverlay(){
     defs.appendChild(marker);
   });
   svg.appendChild(defs);
+}
+function colorOf(type){
+  return getComputedStyle(document.documentElement).getPropertyValue(HUA_COLOR_VAR[type]).trim();
+}
+/* 画一颗自化箭头（该宫箭头预留带内，方向向下） */
+function drawSelfHua(svg, branch, f, opacity){
+  const anchor = laneAnchor(branch, f.star);
+  const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+  line.setAttribute("x1",anchor.x); line.setAttribute("y1",anchor.top + 2);
+  line.setAttribute("x2",anchor.x); line.setAttribute("y2",anchor.bottom - 2);
+  line.setAttribute("stroke", colorOf(f.type)); line.setAttribute("stroke-width","1.6");
+  line.setAttribute("marker-end","url(#arrow-"+["lu","quan","ke","ji"][f.type]+")");
+  if(opacity) line.setAttribute("opacity", opacity);
+  svg.appendChild(line);
+}
+/* 流出：在"本/限/年"右侧空白处，画一个字大小的小箭头，方向对准对宫 */
+function drawLiuchuArrow(svg, fromBranch, toBranch, f){
+  const cell = gridEl.querySelector(`.cell[data-branch="${fromBranch}"]`);
+  const gridRect = gridEl.getBoundingClientRect();
+  const footEl = cell.querySelector(".cell-foot");
+  const r = (footEl || cell).getBoundingClientRect();
+  const left = r.left - gridRect.left, top = r.top - gridRect.top;
+  // 箭头中心：foot 区右侧空白
+  const cx = left + r.width - 24;
+  const cy = top + r.height/2;
+  // 方向：对准对宫中心
+  const dst = cellCenter(toBranch);
+  let dxv = dst.x - cx, dyv = dst.y - cy;
+  const len = Math.hypot(dxv, dyv) || 1;
+  dxv/=len; dyv/=len;
+  const half = 7;  // 小箭头，总长约14px（与字同高）
+  const sx = cx - dxv*half, sy = cy - dyv*half;
+  const ex = cx + dxv*half, ey = cy + dyv*half;
+  const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+  line.setAttribute("x1",sx); line.setAttribute("y1",sy);
+  line.setAttribute("x2",ex); line.setAttribute("y2",ey);
+  line.setAttribute("stroke", colorOf(f.type)); line.setAttribute("stroke-width","1.8");
+  line.setAttribute("marker-end","url(#arrow-"+["lu","quan","ke","ji"][f.type]+")");
+  svg.appendChild(line);
+}
+/* 画一条飞化长线（宫干 -> 目标星），可选忌冲标记 */
+function drawFlyLine(svg, fromBranch, f, opts){
+  opts = opts || {};
+  const stemPt = stemCenter(fromBranch);
+  const dst = starCenter(f.target, f.star);
+  const dxv = dst.x - stemPt.x, dyv = dst.y - stemPt.y;
+  const len = Math.hypot(dxv, dyv) || 1;
+  const back = Math.min(12, len*0.5);
+  const ex = dst.x - dxv/len*back, ey = dst.y - dyv/len*back;
+  const line = document.createElementNS("http://www.w3.org/2000/svg","line");
+  line.setAttribute("x1",stemPt.x); line.setAttribute("y1",stemPt.y);
+  line.setAttribute("x2",ex); line.setAttribute("y2",ey);
+  line.setAttribute("stroke", colorOf(f.type)); line.setAttribute("stroke-width", opts.width||"1.8");
+  line.setAttribute("marker-end","url(#arrow-"+["lu","quan","ke","ji"][f.type]+")");
+  line.setAttribute("opacity", opts.opacity||"0.85");
+  svg.appendChild(line);
 
-  const b = state.selectedBranch;
+  if(opts.chong && f.type===3){
+    const oppo = mod(f.target+6,12);
+    const op = cellCenter(oppo);
+    const dashLine = document.createElementNS("http://www.w3.org/2000/svg","line");
+    dashLine.setAttribute("x1",dst.x); dashLine.setAttribute("y1",dst.y);
+    dashLine.setAttribute("x2",op.x); dashLine.setAttribute("y2",op.y);
+    dashLine.setAttribute("stroke", colorOf(3)); dashLine.setAttribute("stroke-width","1.2");
+    dashLine.setAttribute("stroke-dasharray","2,3"); dashLine.setAttribute("opacity", (opts.opacity? Math.min(0.55,+opts.opacity):"0.55"));
+    svg.appendChild(dashLine);
+    const dot = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    dot.setAttribute("cx", op.x); dot.setAttribute("cy", op.y); dot.setAttribute("r","6");
+    dot.setAttribute("fill","none"); dot.setAttribute("stroke", colorOf(3)); dot.setAttribute("stroke-width","2.2");
+    if(opts.opacity) dot.setAttribute("opacity", opts.opacity);
+    svg.appendChild(dot);
+    const dot2 = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    dot2.setAttribute("cx", op.x); dot2.setAttribute("cy", op.y); dot2.setAttribute("r","2.2");
+    dot2.setAttribute("fill", colorOf(3));
+    if(opts.opacity) dot2.setAttribute("opacity", opts.opacity);
+    svg.appendChild(dot2);
+  }
+}
+
+function drawOverlay(){
+  const svg = document.getElementById("overlay");
+  if(!svg) return;
+  const gridRect = gridEl.getBoundingClientRect();
+  svg.setAttribute("width", gridRect.width);
+  svg.setAttribute("height", gridRect.height);
+  svg.setAttribute("viewBox", `0 0 ${gridRect.width} ${gridRect.height}`);
+  svg.innerHTML = "";
   const chart = state.chart;
-  const stemPt = stemCenter(b);
-  const flows = flyingHuaOfPalace(chart, b);
+  if(!chart) return;
+  makeArrowDefs(svg);
 
-  flows.forEach(f=>{
-    const colorVar = HUA_COLOR_VAR[f.type];
-    const color = getComputedStyle(document.documentElement).getPropertyValue(colorVar).trim();
+  // ---- 常驻层：全部12宫的本命自化 + 流出对宫（不用点击，一直显示；小箭头，不拉长线） ----
+  for(let b=0;b<12;b++){
+    const flows = flyingHuaOfPalace(chart, b);
+    flows.forEach(f=>{
+      if(f.kind === "self") drawSelfHua(svg, b, f);
+      else if(f.kind === "liuchu") drawLiuchuArrow(svg, b, mod(b+6,12), f);
+    });
+  }
 
-    if(f.kind === "self"){
-      // 自化: 统一画在该宫的"箭头预留带"内, 与四化徽章分层, 方向固定向下
-      const anchor = laneAnchor(b, f.star);
-      const startX = anchor.x, startY = anchor.top + 2;
-      const endX = anchor.x, endY = anchor.bottom - 2;
-      const line = document.createElementNS("http://www.w3.org/2000/svg","line");
-      line.setAttribute("x1",startX); line.setAttribute("y1",startY);
-      line.setAttribute("x2",endX); line.setAttribute("y2",endY);
-      line.setAttribute("stroke", color); line.setAttribute("stroke-width","1.6");
-      line.setAttribute("marker-end","url(#arrow-"+["lu","quan","ke","ji"][f.type]+")");
-      svg.appendChild(line);
-    } else {
-      const dst = starCenter(f.target, f.star);
-      const line = document.createElementNS("http://www.w3.org/2000/svg","line");
-      // 终点：从星中心固定回缩约12px，使箭头尖停在星文字边缘（与线长无关，远近一致）
-      const dxv = dst.x - stemPt.x, dyv = dst.y - stemPt.y;
-      const len = Math.hypot(dxv, dyv) || 1;
-      const back = Math.min(12, len*0.5);
-      const ex = dst.x - dxv/len*back;
-      const ey = dst.y - dyv/len*back;
-      line.setAttribute("x1",stemPt.x); line.setAttribute("y1",stemPt.y);
-      line.setAttribute("x2",ex); line.setAttribute("y2",ey);
-      line.setAttribute("stroke", color); line.setAttribute("stroke-width","1.8");
-      line.setAttribute("marker-end","url(#arrow-"+["lu","quan","ke","ji"][f.type]+")");
-      line.setAttribute("opacity","0.85");
-      svg.appendChild(line);
-
-      // 忌冲: 忌星所在宫的对宫画红点标记（仅标记，不写字）
-      if(f.type===3){
-        const oppo = mod(f.target+6,12);
-        const op = cellCenter(oppo);
-        const dashLine = document.createElementNS("http://www.w3.org/2000/svg","line");
-        dashLine.setAttribute("x1",dst.x); dashLine.setAttribute("y1",dst.y);
-        dashLine.setAttribute("x2",op.x); dashLine.setAttribute("y2",op.y);
-        dashLine.setAttribute("stroke", color); dashLine.setAttribute("stroke-width","1.2");
-        dashLine.setAttribute("stroke-dasharray","2,3"); dashLine.setAttribute("opacity","0.55");
-        svg.appendChild(dashLine);
-        const dot = document.createElementNS("http://www.w3.org/2000/svg","circle");
-        dot.setAttribute("cx", op.x); dot.setAttribute("cy", op.y); dot.setAttribute("r","6");
-        dot.setAttribute("fill","none"); dot.setAttribute("stroke", color); dot.setAttribute("stroke-width","2.2");
-        svg.appendChild(dot);
-        const dot2 = document.createElementNS("http://www.w3.org/2000/svg","circle");
-        dot2.setAttribute("cx", op.x); dot2.setAttribute("cy", op.y); dot2.setAttribute("r","2.2");
-        dot2.setAttribute("fill", color);
-        svg.appendChild(dot2);
-      }
-    }
-  });
+  // ---- 选中层：点击某宫后，额外叠加该宫完整飞化（含飞向其他宫的长线；忌冲仅在飞向第三方宫位时出现） ----
+  if(state.selectedBranch !== null){
+    const b = state.selectedBranch;
+    const flows = flyingHuaOfPalace(chart, b);
+    flows.forEach(f=>{
+      if(f.kind === "self") drawSelfHua(svg, b, f);          // 选中宫的自化（不透明重描一次，突出）
+      else drawFlyLine(svg, b, f, {opacity:"0.95", width:"2", chong: f.kind==="other"}); // 流出对宫不冲；飞向第三方才附忌冲
+    });
+  }
 }
 window.addEventListener("resize", ()=>{ if(state.chart) drawOverlay(); });
 
@@ -825,7 +870,7 @@ function renderDetail(){
   const flowLine = flows.map(f=>{
     if(f.kind==="self") return `${f.star}自化${HUA_TYPES[f.type]}（飞出本宫）`;
     const tag = f.kind==="liuchu" ? "流出对宫" : "飞向";
-    let extra = f.type===3 ? `　并冲${BRANCHES[mod(f.target+6,12)]}宫` : "";
+    let extra = (f.type===3 && f.kind==="other") ? `　并冲${BRANCHES[mod(f.target+6,12)]}宫` : "";
     return `${f.star}${HUA_TYPES[f.type]}${tag}${BRANCHES[f.target]}宫${extra}`;
   }).join("；");
 
@@ -840,7 +885,54 @@ function renderDetail(){
   `;
 }
 
-/* 大限12宫四化落宫表：选中大限后列出该大限每一宫宫干飞出的禄权科忌，落在本命哪一宫，忌另附忌冲 */
+/* 本命12宫四化落宫表：常驻显示。本命每宫宫干飞禄权科忌，落入本命宫位；
+   自化忌/流出忌不算忌冲（自化忌力量外泄不冲谁，流出忌已直接打对宫是最强对冲，
+   忌冲只发生在飞向"第三方宫位"的情况）；自化行带↓ */
+function renderNatalSihua(){
+  const el = document.getElementById("natalSihua");
+  const chart = state.chart;
+  if(!chart){ el.className = "sihua-table empty"; el.innerHTML = ""; return; }
+  const SHORT = ["命","兄","夫","子","财","疾","迁","友","官","田","福","父"];
+  const natalShort = {};
+  for(let n=0;n<12;n++){ natalShort[mod(chart.ming-n,12)] = SHORT[n]; }
+
+  let cards = "";
+  for(let n=0;n<12;n++){
+    const gb = mod(chart.ming-n,12);        // 本命宫地支（命→兄→…顺序）
+    const flows = flyingHuaOfPalace(chart, gb);
+    let lines = "";
+    flows.forEach(f=>{
+      const selfMark = f.kind==="self" ? `<span class="st-self">↓</span>` : (f.kind==="liuchu" ? `<span class="st-self">→</span>` : `<span class="st-self blank"></span>`);
+      lines += `
+        <div class="st-line">
+          ${selfMark}<span class="st-dot ${HUA_CLASS[f.type]}">${HUA_TYPES[f.type]}</span>
+          <span>${f.star}</span><span class="arrow">→</span><span class="to">${natalShort[f.target]}</span>
+        </div>`;
+      if(f.type===3 && f.kind==="other"){
+        const chong = mod(f.target+6,12);
+        lines += `
+        <div class="st-line chong">
+          <span class="st-self blank"></span><span class="st-dot">冲</span>
+          <span>忌冲</span><span class="arrow">→</span><span class="to">${natalShort[chong]}</span>
+        </div>`;
+      }
+    });
+    const gStem = chart.palaceStem[gb];
+    cards += `
+      <div class="st-cell">
+        <div class="gong">${natalShort[gb]}<span class="stem">${STEMS[gStem]}${BRANCHES[gb]}</span></div>
+        ${lines}
+      </div>`;
+  }
+
+  el.className = "sihua-table";
+  el.innerHTML = `
+    <div class="st-card">
+      <div class="st-title natal">本命四化落宫表　<span class="sub">${chart.wuxingName}${chart.ju}局 · 12宫宫干各飞禄权科忌入本命宫（含自化↓与忌冲）</span></div>
+      <div class="st-grid">${cards}</div>
+    </div>`;
+}
+
 function renderDecadeSihua(){
   const el = document.getElementById("decadeSihua");
   const chart = state.chart;
@@ -863,18 +955,17 @@ function renderDecadeSihua(){
   let cards = "";
   for(let n=0;n<12;n++){
     const gb = mod(dAnchor-n,12);           // 该大限宫所在地支
-    const gStem = chart.palaceStem[gb];      // 该宫宫干
+    const flows = flyingHuaOfPalace(chart, gb);
     let lines = "";
-    SIHUA_TABLE[gStem].forEach((star, ti)=>{
-      const sb = chart.starPos[star];        // 该四化星所在地支
-      const selfMark = (sb === gb) ? `<span class="st-self">↓</span>` : `<span class="st-self blank"></span>`;
+    flows.forEach(f=>{
+      const selfMark = f.kind==="self" ? `<span class="st-self">↓</span>` : (f.kind==="liuchu" ? `<span class="st-self">→</span>` : `<span class="st-self blank"></span>`);
       lines += `
         <div class="st-line">
-          ${selfMark}<span class="st-dot ${HUA_CLASS[ti]}">${HUA_TYPES[ti]}</span>
-          <span>${star}</span><span class="arrow">→</span><span class="to">${natalShort[sb]}</span>
+          ${selfMark}<span class="st-dot ${HUA_CLASS[f.type]}">${HUA_TYPES[f.type]}</span>
+          <span>${f.star}</span><span class="arrow">→</span><span class="to">${natalShort[f.target]}</span>
         </div>`;
-      if(ti===3){
-        const chong = mod(sb+6,12);
+      if(f.type===3 && f.kind==="other"){
+        const chong = mod(f.target+6,12);
         lines += `
         <div class="st-line chong">
           <span class="st-self blank"></span><span class="st-dot">冲</span>
@@ -882,6 +973,7 @@ function renderDecadeSihua(){
         </div>`;
       }
     });
+    const gStem = chart.palaceStem[gb];
     cards += `
       <div class="st-cell">
         <div class="gong">${dLabelShort[gb]}<span class="stem">${STEMS[gStem]}${BRANCHES[gb]}</span></div>
@@ -923,18 +1015,17 @@ function renderAnnualSihua(){
   let cards = "";
   for(let n=0;n<12;n++){
     const gb = mod(yBranch-n,12);          // 该流年宫所在地支
-    const gStem = chart.palaceStem[gb];     // 宫干沿用本命固定宫干
+    const flows = flyingHuaOfPalace(chart, gb);   // 宫干沿用本命固定宫干（flyingHuaOfPalace内部即按chart.palaceStem取）
     let lines = "";
-    SIHUA_TABLE[gStem].forEach((star, ti)=>{
-      const sb = chart.starPos[star];
-      const selfMark = (sb === gb) ? `<span class="st-self">↓</span>` : `<span class="st-self blank"></span>`;
+    flows.forEach(f=>{
+      const selfMark = f.kind==="self" ? `<span class="st-self">↓</span>` : (f.kind==="liuchu" ? `<span class="st-self">→</span>` : `<span class="st-self blank"></span>`);
       lines += `
         <div class="st-line">
-          ${selfMark}<span class="st-dot ${HUA_CLASS[ti]}">${HUA_TYPES[ti]}</span>
-          <span>${star}</span><span class="arrow">→</span><span class="to">${dLabelShort[sb]}</span>
+          ${selfMark}<span class="st-dot ${HUA_CLASS[f.type]}">${HUA_TYPES[f.type]}</span>
+          <span>${f.star}</span><span class="arrow">→</span><span class="to">${dLabelShort[f.target]}</span>
         </div>`;
-      if(ti===3){
-        const chong = mod(sb+6,12);
+      if(f.type===3 && f.kind==="other"){
+        const chong = mod(f.target+6,12);
         lines += `
         <div class="st-line chong">
           <span class="st-self blank"></span><span class="st-dot">冲</span>
@@ -942,6 +1033,7 @@ function renderAnnualSihua(){
         </div>`;
       }
     });
+    const gStem = chart.palaceStem[gb];
     cards += `
       <div class="st-cell">
         <div class="gong">${yLabelShort[gb]}<span class="stem">${STEMS[gStem]}${BRANCHES[gb]}</span></div>
@@ -957,7 +1049,7 @@ function renderAnnualSihua(){
     </div>`;
 }
 
-function renderAll(){ renderGrid(); renderStrips(); renderDetail(); renderDecadeSihua(); renderAnnualSihua(); }
+function renderAll(){ renderGrid(); renderStrips(); renderDetail(); renderNatalSihua(); renderDecadeSihua(); renderAnnualSihua(); }
 </script>
 <script>
 /* PWA: 注册 service worker（仅在 https 或 localhost 生效，file:// 下会静默跳过） */
